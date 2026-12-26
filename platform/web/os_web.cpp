@@ -79,6 +79,10 @@ void OS_Web::fs_sync_callback() {
 }
 
 bool OS_Web::main_loop_iterate() {
+	for (AudioDriverWeb *driver : audio_drivers) {
+		driver->process_pending_samples();
+	}
+
 	GodotProfileFrameMark;
 	GodotProfileZone("OS_Web::main_loop_iterate");
 	if (is_userfs_persistent() && idb_needs_sync && !idb_is_syncing) {

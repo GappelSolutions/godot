@@ -35,6 +35,7 @@
 #include "core/config/engine.h"
 #include "core/math/math_funcs_binary.h"
 #include "core/object/object.h"
+#include "core/os/os.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "servers/audio/audio_server.h"
 
@@ -205,8 +206,56 @@ Error AudioDriverWeb::input_stop() {
 	return OK;
 }
 
+AudioDriverWeb::PendingSample *AudioDriverWeb::_find_pending_sample(const Ref<AudioStream> &p_stream) {
+	for (PendingSample &pending : pending_samples) {
+		if (pending.sample->stream == p_stream) {
+			return &pending;
+		}
+	}
+	return nullptr;
+}
+
+AudioDriverWeb::PendingStart *AudioDriverWeb::_find_pending_start(const Ref<AudioSamplePlayback> &p_playback) {
+	for (PendingSample &pending : pending_samples) {
+		for (PendingStart &start : pending.starts) {
+			if (start.playback == p_playback) {
+				return &start;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void AudioDriverWeb::process_pending_samples() {
+	constexpr int CHUNK_FRAMES = 2048;
+	constexpr uint64_t BUDGET_USEC = 4000;
+
+	const uint64_t begin = OS::get_singleton()->get_ticks_usec();
+	while (!pending_samples.is_empty() && OS::get_singleton()->get_ticks_usec() - begin < BUDGET_USEC) {
+		PendingSample &pending = pending_samples.front()->get();
+		const int count = MIN(CHUNK_FRAMES, (int)pending.frames.size() - pending.done);
+		if (count > 0) {
+			pending.stream_playback->mix(pending.frames.ptrw() + pending.done, 1.0f, count);
+			pending.done += count;
+			continue;
+		}
+		PendingSample ready = pending;
+		pending_samples.pop_front();
+		_upload_sample(ready.sample, ready.frames);
+		for (const PendingStart &start : ready.starts) {
+			start_sample_playback(start.playback, start.paused);
+			if (!start.bus_volumes.is_empty()) {
+				set_sample_playback_bus_volumes_linear(start.playback, start.bus_volumes);
+			}
+		}
+	}
+}
+
 bool AudioDriverWeb::is_stream_registered_as_sample(const Ref<AudioStream> &p_stream) const {
 	ERR_FAIL_COND_V_MSG(p_stream.is_null(), false, "Parameter p_stream is null.");
+	if (const_cast<AudioDriverWeb *>(this)->_find_pending_sample(p_stream)) {
+		return true;
+	}
 	return godot_audio_sample_stream_is_registered(itos(p_stream->get_instance_id()).utf8().get_data()) != 0;
 }
 
@@ -214,6 +263,24 @@ void AudioDriverWeb::register_sample(const Ref<AudioSample> &p_sample) {
 	ERR_FAIL_COND_MSG(p_sample.is_null(), "Parameter p_sample is null.");
 	ERR_FAIL_COND_MSG(p_sample->stream.is_null(), "Parameter p_sample->stream is null.");
 
+	Ref<AudioStreamPlayback> stream_playback = p_sample->stream->instantiate_playback();
+	stream_playback->start();
+	Vector<AudioFrame> frames;
+	const int frames_total = mix_rate * p_sample->stream->get_length();
+	frames.resize(frames_total);
+	if (frames_total > mix_rate) {
+		PendingSample pending;
+		pending.sample = p_sample;
+		pending.stream_playback = stream_playback;
+		pending.frames = frames;
+		pending_samples.push_back(pending);
+		return;
+	}
+	stream_playback->mix(frames.ptrw(), 1.0f, frames_total);
+	_upload_sample(p_sample, frames);
+}
+
+void AudioDriverWeb::_upload_sample(const Ref<AudioSample> &p_sample, const Vector<AudioFrame> &p_frames) {
 	String loop_mode;
 	switch (p_sample->loop_mode) {
 		case AudioSample::LoopMode::LOOP_DISABLED: {
@@ -233,18 +300,8 @@ void AudioDriverWeb::register_sample(const Ref<AudioSample> &p_sample) {
 		} break;
 	}
 
-	double length = p_sample->stream->get_length();
-
-	Vector<AudioFrame> frames;
-	int frames_total = mix_rate * length;
-	{
-		Ref<AudioStreamPlayback> stream_playback = p_sample->stream->instantiate_playback();
-		frames.resize(frames_total);
-		AudioFrame *frames_ptr = frames.ptrw();
-		stream_playback->start();
-		stream_playback->mix(frames_ptr, 1.0f, frames_total);
-	}
-
+	const int frames_total = p_frames.size();
+	const AudioFrame *frames = p_frames.ptr();
 	PackedFloat32Array data;
 	data.resize(frames_total * 2);
 	float *data_ptrw = data.ptrw();
@@ -275,12 +332,26 @@ void AudioDriverWeb::unregister_sample(const Ref<AudioSample> &p_sample) {
 	ERR_FAIL_COND_MSG(p_sample.is_null(), "Parameter p_sample is null.");
 	ERR_FAIL_COND_MSG(p_sample->stream.is_null(), "Parameter p_sample->stream is null.");
 
+	for (List<PendingSample>::Element *E = pending_samples.front(); E; E = E->next()) {
+		if (E->get().sample->stream == p_sample->stream) {
+			pending_samples.erase(E);
+			return;
+		}
+	}
 	godot_audio_sample_unregister_stream(itos(p_sample->stream->get_instance_id()).utf8().get_data());
 }
 
 void AudioDriverWeb::start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
 	ERR_FAIL_COND_MSG(p_playback->stream.is_null(), "Parameter p_playback->stream is null.");
+
+	if (PendingSample *pending = _find_pending_sample(p_playback->stream)) {
+		PendingStart start;
+		start.playback = p_playback;
+		start.paused = p_paused;
+		pending->starts.push_back(start);
+		return;
+	}
 
 	constexpr int real_max_channels = AuSC::MAX_CHANNELS_PER_BUS * 2;
 	PackedFloat32Array volume;
@@ -308,26 +379,48 @@ void AudioDriverWeb::start_sample_playback(const Ref<AudioSamplePlayback> &p_pla
 
 void AudioDriverWeb::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
+	for (PendingSample &pending : pending_samples) {
+		for (List<PendingStart>::Element *E = pending.starts.front(); E; E = E->next()) {
+			if (E->get().playback == p_playback) {
+				pending.starts.erase(E);
+				return;
+			}
+		}
+	}
 	godot_audio_sample_stop(itos(p_playback->get_instance_id()).utf8().get_data());
 }
 
 void AudioDriverWeb::set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
+	if (PendingStart *start = _find_pending_start(p_playback)) {
+		start->paused = p_paused;
+		return;
+	}
 	godot_audio_sample_set_pause(itos(p_playback->get_instance_id()).utf8().get_data(), p_paused);
 }
 
 bool AudioDriverWeb::is_sample_playback_active(const Ref<AudioSamplePlayback> &p_playback) {
 	ERR_FAIL_COND_V_MSG(p_playback.is_null(), false, "Parameter p_playback is null.");
+	if (_find_pending_start(p_playback)) {
+		return true;
+	}
 	return godot_audio_sample_is_active(itos(p_playback->get_instance_id()).utf8().get_data()) != 0;
 }
 
 double AudioDriverWeb::get_sample_playback_position(const Ref<AudioSamplePlayback> &p_playback) {
 	ERR_FAIL_COND_V_MSG(p_playback.is_null(), false, "Parameter p_playback is null.");
+	if (_find_pending_start(p_playback)) {
+		return 0.0;
+	}
 	return godot_audio_get_sample_playback_position(itos(p_playback->get_instance_id()).utf8().get_data());
 }
 
 void AudioDriverWeb::update_sample_playback_pitch_scale(const Ref<AudioSamplePlayback> &p_playback, float p_pitch_scale) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
+	if (PendingStart *start = _find_pending_start(p_playback)) {
+		start->playback->pitch_scale = p_pitch_scale;
+		return;
+	}
 	godot_audio_sample_update_pitch_scale(
 			itos(p_playback->get_instance_id()).utf8().get_data(),
 			p_pitch_scale);
@@ -335,6 +428,11 @@ void AudioDriverWeb::update_sample_playback_pitch_scale(const Ref<AudioSamplePla
 
 void AudioDriverWeb::set_sample_playback_bus_volumes_linear(const Ref<AudioSamplePlayback> &p_playback, const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
+
+	if (PendingStart *start = _find_pending_start(p_playback)) {
+		start->bus_volumes = p_bus_volumes;
+		return;
+	}
 
 	constexpr int real_max_channels = AuSC::MAX_CHANNELS_PER_BUS * 2;
 

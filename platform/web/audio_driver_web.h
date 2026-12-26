@@ -34,7 +34,9 @@
 
 #include "core/os/mutex.h"
 #include "core/os/thread.h"
+#include "scene/resources/audio/audio_stream.h"
 #include "servers/audio/audio_driver.h"
+#include "servers/audio/audio_server.h"
 
 class AudioDriverWeb : public AudioDriver {
 private:
@@ -59,6 +61,26 @@ private:
 	WASM_EXPORT static void _sample_playback_finished_callback(const char *p_playback_object_id);
 
 	static AudioDriverWeb *singleton;
+
+	// Turning a long stream into a sample takes hundreds of ms on the only thread there is, so it is spread over frames.
+	// Playbacks started meanwhile wait for it.
+	struct PendingStart {
+		Ref<AudioSamplePlayback> playback;
+		bool paused = false;
+		HashMap<StringName, Vector<AudioFrame>> bus_volumes;
+	};
+	struct PendingSample {
+		Ref<AudioSample> sample;
+		Ref<AudioStreamPlayback> stream_playback;
+		Vector<AudioFrame> frames;
+		int done = 0;
+		List<PendingStart> starts;
+	};
+	List<PendingSample> pending_samples;
+
+	PendingSample *_find_pending_sample(const Ref<AudioStream> &p_stream);
+	PendingStart *_find_pending_start(const Ref<AudioSamplePlayback> &p_playback);
+	void _upload_sample(const Ref<AudioSample> &p_sample, const Vector<AudioFrame> &p_frames);
 
 protected:
 	void _audio_driver_process(int p_from = 0, int p_samples = 0);
@@ -85,6 +107,8 @@ public:
 	virtual Error input_stop() override;
 
 	static void resume();
+
+	void process_pending_samples();
 
 	// Samples.
 	virtual bool is_stream_registered_as_sample(const Ref<AudioStream> &p_stream) const override;
