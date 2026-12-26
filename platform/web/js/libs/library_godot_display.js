@@ -533,6 +533,19 @@ const GodotDisplay = {
 		return false;
 	},
 
+	/** Browsers answer GL_VENDOR and GL_RENDERER with "WebKit" and "WebKit WebGL". Let glGetString name the real GPU. */
+	godot_js_display_webgl_unmask_renderer__deps: ['$GL', '$stringToNewUTF8'],
+	godot_js_display_webgl_unmask_renderer__proxy: 'sync',
+	godot_js_display_webgl_unmask_renderer__sig: 'v',
+	godot_js_display_webgl_unmask_renderer: function () {
+		const gl = GL.currentContext.GLctx;
+		const info = gl.getExtension('WEBGL_debug_renderer_info');
+		if (info) {
+			GL.stringCache[gl.VENDOR] = stringToNewUTF8(gl.getParameter(info.UNMASKED_VENDOR_WEBGL));
+			GL.stringCache[gl.RENDERER] = stringToNewUTF8(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+		}
+	},
+
 	/*
 	 * Canvas
 	 */

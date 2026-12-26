@@ -41,6 +41,8 @@
 #include "core/variant/variant.h"
 #include "main/main.h"
 
+#include "modules/modules_enabled.gen.h" // For mono.
+
 #include <cstdlib>
 
 static OS_Web *os = nullptr;
@@ -80,7 +82,7 @@ static bool web_iteration() {
 	return os->main_loop_iterate();
 }
 
-void print_web_header() {
+static void print_web_header() {
 	// Emscripten.
 	char *emscripten_version_char = godot_js_emscripten_get_version();
 	String emscripten_version = vformat("Emscripten %s", emscripten_version_char);
@@ -135,3 +137,12 @@ void libgodot_destroy_godot_instance(GDExtensionObjectPtr p_godot_instance) {
 		Main::cleanup();
 	}
 }
+
+#if defined(MODULE_MONO_ENABLED) && !defined(WEB_DLINK_ENABLED)
+extern int godot_web_main(int argc, char *argv[]);
+
+extern "C" LIBGODOT_API int libgodot_web_main(int p_argc, char *p_argv[], void *p_plugins_initialize) {
+	libgodot_mono_set_plugins_initialize(p_plugins_initialize);
+	return godot_web_main(p_argc, p_argv);
+}
+#endif

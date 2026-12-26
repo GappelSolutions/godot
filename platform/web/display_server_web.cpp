@@ -1145,12 +1145,18 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 		attributes.alpha = OS::get_singleton()->is_layered_allowed();
 		attributes.antialias = false;
 		attributes.majorVersion = 2;
+		attributes.powerPreference = EM_WEBGL_POWER_PREFERENCE_HIGH_PERFORMANCE;
+#ifdef THREADS_ENABLED
+		// Swapping by hand draws into an offscreen buffer and blits it, with a dozen blocking glGet calls a frame.
+		// Without threads each frame ends with its animation frame, where the browser presents it by itself.
 		attributes.explicitSwapControl = true;
+#endif
 
 		webgl_ctx = emscripten_webgl_create_context(canvas_id, &attributes);
 		webgl2_inited = webgl_ctx && emscripten_webgl_make_context_current(webgl_ctx) == EMSCRIPTEN_RESULT_SUCCESS;
 	}
 	if (webgl2_inited) {
+		godot_js_display_webgl_unmask_renderer();
 		if (!emscripten_webgl_enable_extension(webgl_ctx, "OVR_multiview2")) {
 			print_verbose("Failed to enable WebXR extension.");
 		}
@@ -1198,7 +1204,7 @@ DisplayServerWeb::~DisplayServerWeb() {
 	}
 #ifdef GLES3_ENABLED
 	if (webgl_ctx) {
-		emscripten_webgl_commit_frame();
+		swap_buffers();
 		emscripten_webgl_destroy_context(webgl_ctx);
 	}
 #endif
@@ -1514,7 +1520,7 @@ bool DisplayServerWeb::get_swap_cancel_ok() {
 }
 
 void DisplayServerWeb::swap_buffers() {
-#ifdef GLES3_ENABLED
+#if defined(GLES3_ENABLED) && defined(THREADS_ENABLED)
 	if (webgl_ctx) {
 		emscripten_webgl_commit_frame();
 	}

@@ -54,6 +54,36 @@
 #include "editor/file_system/editor_file_system.h"
 #endif
 
+#ifdef WEB_ENABLED
+// GodotSharp is generated from the desktop editor and looks up all methods of a class when C# first touches it. The web
+// build lacks some (RenderingDevice, disabled modules): give those a stand-in, so only calling one is an error.
+class MissingMethodBind : public MethodBind {
+	String full_name;
+
+protected:
+	virtual Variant::Type _gen_argument_type(int p_arg) const override { return Variant::NIL; }
+	virtual PropertyInfo _gen_argument_type_info(int p_arg) const override { return PropertyInfo(); }
+
+public:
+#ifdef DEBUG_ENABLED
+	virtual GodotTypeInfo::Metadata get_argument_meta(int p_arg) const override { return GodotTypeInfo::METADATA_NONE; }
+#endif
+	virtual Variant call(Object *p_object, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) const override {
+		r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+		ERR_FAIL_V_MSG(Variant(), full_name + " doesn't exist in this build.");
+	}
+	virtual void validated_call(Object *p_object, const Variant **p_args, Variant *r_ret) const override {
+		ERR_FAIL_MSG(full_name + " doesn't exist in this build.");
+	}
+	virtual void ptrcall(Object *p_object, const void **p_args, void *r_ret) const override {
+		ERR_FAIL_MSG(full_name + " doesn't exist in this build.");
+	}
+
+	MissingMethodBind(const String &p_full_name) :
+			full_name(p_full_name) {}
+};
+#endif // WEB_ENABLED
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -72,7 +102,13 @@ const MethodBind *godotsharp_method_bind_get_method(const StringName *p_classnam
 }
 
 const MethodBind *godotsharp_method_bind_get_method_with_compatibility(const StringName *p_classname, const StringName *p_methodname, uint64_t p_hash) {
-	return ClassDB::get_method_with_compatibility(*p_classname, *p_methodname, p_hash);
+	const MethodBind *method = ClassDB::get_method_with_compatibility(*p_classname, *p_methodname, p_hash);
+#ifdef WEB_ENABLED
+	if (!method) {
+		method = memnew(MissingMethodBind(String(*p_classname) + "." + String(*p_methodname))); // C# keeps it forever.
+	}
+#endif
+	return method;
 }
 
 godotsharp_class_creation_func godotsharp_get_class_constructor(const StringName *p_classname) {
