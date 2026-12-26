@@ -239,13 +239,18 @@ using Godot.NativeInterop;
                     source.Append("return ");
             }
 
-            source.Append("\n#if GODOT_STATIC\n");
-            source.Append($"            Direct.{callback.Name}(");
+            bool direct = CanCallDirectly(callback);
+            if (direct)
+            {
+                source.Append("\n#if GODOT_STATIC\n");
+                source.Append($"            Direct.{callback.Name}(");
+                source.Append(methodCallArguments);
+                source.Append(");\n#else\n            ");
+            }
+
+            source.Append($"_unmanagedCallbacks.{callback.Name}(");
             source.Append(methodCallArguments);
-            source.Append(");\n#else\n");
-            source.Append($"            _unmanagedCallbacks.{callback.Name}(");
-            source.Append(methodCallArguments);
-            source.Append(");\n#endif\n");
+            source.Append(direct ? ");\n#endif\n" : ");\n");
 
             if (methodSourceAfterCall.Length != 0)
             {
@@ -261,7 +266,7 @@ using Godot.NativeInterop;
         // With the engine linked in statically, AOT compiles P/Invokes to direct calls. It has no
         // code for calls through unmanaged function pointers: those would go through the interpreter.
         source.Append("#if GODOT_STATIC\n    private static class Direct\n    {\n");
-        foreach (var callback in data.Methods)
+        foreach (var callback in data.Methods.Where(CanCallDirectly))
         {
             source.Append("        [DllImport(\"libgodot\", ExactSpelling = true)]\n        internal static extern ");
             source.Append(callback.ReturnType.FullQualifiedNameIncludeGlobal());
@@ -389,6 +394,10 @@ using Godot.NativeInterop;
         context.AddSource($"{symbol.FullQualifiedNameOmitGlobal().SanitizeQualifiedNameForUniqueHint()}.generated",
             SourceText.From(source.ToString(), Encoding.UTF8));
     }
+
+    // The WebAssembly build tasks don't take P/Invokes that return these structs.
+    private static bool CanCallDirectly(IMethodSymbol callback) =>
+        callback.ReturnType.Name is not ("godot_variant" or "godot_array" or "godot_dictionary" or "godot_callable" or "godot_signal");
 
     private static bool IsGodotInteropStruct(ITypeSymbol type) =>
         _godotInteropStructs.Contains(type.FullQualifiedNameOmitGlobal());
