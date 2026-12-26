@@ -4765,6 +4765,9 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 		material_storage->shaders.scene_shader.initialize(global_defines);
 		scene_globals.shader_default_version = material_storage->shaders.scene_shader.version_create();
 		material_storage->shaders.scene_shader.version_bind_shader(scene_globals.shader_default_version, SceneShaderGLES3::MODE_COLOR);
+#ifdef WEB_ENABLED
+		material_storage->shaders.scene_shader.compile_in_background = config->extensions.has("GL_KHR_parallel_shader_compile");
+#endif
 	}
 
 	{

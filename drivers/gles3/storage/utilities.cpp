@@ -454,6 +454,12 @@ uint64_t Utilities::get_rendering_info(RSE::RenderingInfo p_info) {
 	} else if (p_info == RSE::RENDERING_INFO_VIDEO_MEM_USED) {
 		return texture_mem_cache + buffer_mem_cache + render_buffer_mem_cache;
 	}
+#ifdef WEB_ENABLED
+	if (p_info == RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW) {
+		// The total only stays the same over a frame whose shaders were all ready.
+		return ShaderGLES3::skipped_draws;
+	}
+#endif
 	return 0;
 }
 

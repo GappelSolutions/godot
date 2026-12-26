@@ -335,7 +335,11 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 		glShaderSource(spec.vert_id, 1, &cstr, &cstr_len);
 		glCompileShader(spec.vert_id);
 
+#ifdef WEB_ENABLED
+		status = GL_TRUE; // Asking now would block. If the stage failed, so does the link.
+#else
 		glGetShaderiv(spec.vert_id, GL_COMPILE_STATUS, &status);
+#endif
 		if (status == GL_FALSE) {
 			GLsizei iloglen;
 			glGetShaderiv(spec.vert_id, GL_INFO_LOG_LENGTH, &iloglen);
@@ -383,7 +387,11 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 		glShaderSource(spec.frag_id, 1, &cstr, &cstr_len);
 		glCompileShader(spec.frag_id);
 
+#ifdef WEB_ENABLED
+		status = GL_TRUE; // Asking now would block. If the stage failed, so does the link.
+#else
 		glGetShaderiv(spec.frag_id, GL_COMPILE_STATUS, &status);
+#endif
 		if (status == GL_FALSE) {
 			GLsizei iloglen;
 			glGetShaderiv(spec.frag_id, GL_INFO_LOG_LENGTH, &iloglen);
@@ -438,6 +446,26 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 	}
 
 	glLinkProgram(spec.id);
+
+#ifdef WEB_ENABLED
+	if (compile_in_background) {
+		spec.build_queued = true;
+	} else {
+		_finish_specialization(spec, p_version);
+	}
+}
+
+void ShaderGLES3::_finish_specialization(Version::Specialization &spec, Version *p_version) {
+	GLint status;
+	glGetProgramiv(spec.id, GL_LINK_STATUS, &status);
+	if (status == GL_FALSE) {
+		for (GLuint shader : { spec.vert_id, spec.frag_id }) {
+			char log[4096] = {};
+			glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
+			ERR_PRINT(name + ": Shader compilation failed:\n" + String::utf8(log));
+		}
+	}
+#endif
 
 	glGetProgramiv(spec.id, GL_LINK_STATUS, &status);
 	if (status == GL_FALSE) {
@@ -722,9 +750,11 @@ void ShaderGLES3::_initialize_version(Version *p_version) {
 	p_version->variants.reserve(variant_count);
 	for (int i = 0; i < variant_count; i++) {
 		p_version->variants.push_back(AHashMap<uint64_t, Version::Specialization>());
+#ifndef WEB_ENABLED // Compiles only what gets drawn: a browser has no shader cache, and most variants are never used.
 		Version::Specialization spec;
 		_compile_specialization(spec, i, p_version, specialization_default_mask);
 		p_version->variants[i].insert(specialization_default_mask, spec);
+#endif
 	}
 	if (use_cache) {
 		_save_to_cache(p_version);

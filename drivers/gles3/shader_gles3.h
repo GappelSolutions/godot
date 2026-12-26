@@ -107,6 +107,9 @@ private:
 
 	void _get_uniform_locations(Version::Specialization &spec, Version *p_version);
 	void _compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
+#ifdef WEB_ENABLED
+	void _finish_specialization(Version::Specialization &spec, Version *p_version);
+#endif
 
 	void _clear_version(Version *p_version);
 	void _initialize_version(Version *p_version);
@@ -208,10 +211,20 @@ protected:
 					_save_to_cache(version);
 				}
 			}
-		} else if (spec->build_queued) {
-			// Still queued, wait
-			spec = version->variants[p_variant].getptr(specialization_default_mask);
 		}
+#ifdef WEB_ENABLED
+		if (spec->build_queued) {
+			// The browser compiles it next to others in the background. The caller skips the draw until it's there.
+			GLint done = GL_FALSE;
+			glGetProgramiv(spec->id, _GL_COMPLETION_STATUS_KHR, &done);
+			if (!done) {
+				skipped_draws++;
+				return false;
+			}
+			spec->build_queued = false;
+			_finish_specialization(*spec, version);
+		}
+#endif
 
 		if (!spec || !spec->ok) {
 			WARN_PRINT_ONCE("shader failed to compile, unable to bind shader.");
@@ -237,6 +250,13 @@ protected:
 	virtual void _init() = 0;
 
 public:
+#ifdef WEB_ENABLED
+	static constexpr GLenum _GL_COMPLETION_STATUS_KHR = 0x91B1;
+	// Compile without blocking, and fail binds until the program is ready. Needs KHR_parallel_shader_compile.
+	bool compile_in_background = false;
+	// Draws left out so far because their program wasn't ready.
+	static inline uint64_t skipped_draws = 0;
+#endif
 	RID version_create();
 
 	void version_set_code(RID p_version, const HashMap<String, String> &p_code, const String &p_uniforms, const String &p_vertex_globals, const String &p_fragment_globals, const Vector<String> &p_custom_defines, const LocalVector<ShaderGLES3::TextureUniformData> &p_texture_uniforms, bool p_initialize = false);
