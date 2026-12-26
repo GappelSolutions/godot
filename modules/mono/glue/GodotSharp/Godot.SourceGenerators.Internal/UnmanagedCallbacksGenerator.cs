@@ -239,9 +239,13 @@ using Godot.NativeInterop;
                     source.Append("return ");
             }
 
-            source.Append($"_unmanagedCallbacks.{callback.Name}(");
+            source.Append("\n#if GODOT_STATIC\n");
+            source.Append($"            Direct.{callback.Name}(");
             source.Append(methodCallArguments);
-            source.Append(");\n");
+            source.Append(");\n#else\n");
+            source.Append($"            _unmanagedCallbacks.{callback.Name}(");
+            source.Append(methodCallArguments);
+            source.Append(");\n#endif\n");
 
             if (methodSourceAfterCall.Length != 0)
             {
@@ -253,6 +257,25 @@ using Godot.NativeInterop;
 
             source.Append("    }\n\n");
         }
+
+        // With the engine linked in statically, AOT compiles P/Invokes to direct calls. It has no
+        // code for calls through unmanaged function pointers: those would go through the interpreter.
+        source.Append("#if GODOT_STATIC\n    private static class Direct\n    {\n");
+        foreach (var callback in data.Methods)
+        {
+            source.Append("        [DllImport(\"libgodot\", ExactSpelling = true)]\n        internal static extern ");
+            source.Append(callback.ReturnType.FullQualifiedNameIncludeGlobal());
+            source.Append($" {callback.Name}(");
+            for (int i = 0; i < callback.Parameters.Length; i++)
+            {
+                if (i != 0)
+                    source.Append(", ");
+                AppendUnmanagedParameterType(source, callback.Parameters[i]);
+                source.Append($" p{i}");
+            }
+            source.Append(");\n");
+        }
+        source.Append("    }\n#endif\n");
 
         source.Append("}\n");
 
@@ -336,26 +359,7 @@ using Godot.NativeInterop;
 
             foreach (var parameter in callback.Parameters)
             {
-                if (IsByRefParameter(parameter))
-                {
-                    if (IsGodotInteropStruct(parameter.Type) || parameter.Type.IsValueType)
-                    {
-                        AppendPointerType(source, parameter.Type);
-                    }
-                    else
-                    {
-                        // If it's a by-ref param and we can't get the pointer
-                        // just pass it by-ref and let it be pinned.
-                        AppendRefKind(source, parameter.RefKind, parameter.ScopedKind)
-                            .Append(' ')
-                            .Append(parameter.Type.FullQualifiedNameIncludeGlobal());
-                    }
-                }
-                else
-                {
-                    source.Append(parameter.Type.FullQualifiedNameIncludeGlobal());
-                }
-
+                AppendUnmanagedParameterType(source, parameter);
                 source.Append(", ");
             }
 
@@ -403,6 +407,26 @@ using Godot.NativeInterop;
             (RefKind.Ref, _) => source.Append("ref"),
             _ => source,
         };
+    }
+
+    private static void AppendUnmanagedParameterType(StringBuilder source, IParameterSymbol parameter)
+    {
+        if (!IsByRefParameter(parameter))
+        {
+            source.Append(parameter.Type.FullQualifiedNameIncludeGlobal());
+        }
+        else if (IsGodotInteropStruct(parameter.Type) || parameter.Type.IsValueType)
+        {
+            AppendPointerType(source, parameter.Type);
+        }
+        else
+        {
+            // If it's a by-ref param and we can't get the pointer
+            // just pass it by-ref and let it be pinned.
+            AppendRefKind(source, parameter.RefKind, parameter.ScopedKind)
+                .Append(' ')
+                .Append(parameter.Type.FullQualifiedNameIncludeGlobal());
+        }
     }
 
     private static void AppendPointerType(StringBuilder source, ITypeSymbol type)
