@@ -215,11 +215,13 @@ protected:
 #ifdef WEB_ENABLED
 		if (spec->build_queued) {
 			// The browser compiles it next to others in the background. The caller skips the draw until it's there.
-			GLint done = GL_FALSE;
-			glGetProgramiv(spec->id, _GL_COMPLETION_STATUS_KHR, &done);
-			if (!done) {
-				skipped_draws++;
-				return false;
+			if (compile_in_background) {
+				GLint done = GL_FALSE;
+				glGetProgramiv(spec->id, _GL_COMPLETION_STATUS_KHR, &done);
+				if (!done) {
+					skipped_draws++;
+					return false;
+				}
 			}
 			spec->build_queued = false;
 			_finish_specialization(*spec, version);
@@ -254,6 +256,8 @@ public:
 	static constexpr GLenum _GL_COMPLETION_STATUS_KHR = 0x91B1;
 	// Compile without blocking, and fail binds until the program is ready. Needs KHR_parallel_shader_compile.
 	bool compile_in_background = false;
+	// Start linking the default variant now, so the first bind, which may come much later, hardly waits for it.
+	void version_prelink(RID p_version);
 	// Draws left out so far because their program wasn't ready.
 	static inline uint64_t skipped_draws = 0;
 #endif

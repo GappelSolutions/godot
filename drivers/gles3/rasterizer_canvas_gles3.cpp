@@ -2851,6 +2851,9 @@ RasterizerCanvasGLES3::RasterizerCanvasGLES3() {
 
 	GLES3::MaterialStorage::get_singleton()->shaders.canvas_shader.initialize(global_defines, 1);
 	data.canvas_shader_default_version = GLES3::MaterialStorage::get_singleton()->shaders.canvas_shader.version_create();
+#ifdef WEB_ENABLED
+	GLES3::MaterialStorage::get_singleton()->shaders.canvas_shader.version_prelink(data.canvas_shader_default_version);
+#endif
 
 	state.shadow_texture_size = GLOBAL_GET("rendering/2d/shadow_atlas/size");
 	shadow_render.shader.initialize();

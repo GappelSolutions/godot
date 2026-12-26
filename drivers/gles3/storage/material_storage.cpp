@@ -2739,6 +2739,9 @@ void CanvasShaderData::set_code(const String &p_code) {
 
 	MaterialStorage::get_singleton()->shaders.canvas_shader.version_set_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX], gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines, texture_uniform_data);
 	ERR_FAIL_COND(!MaterialStorage::get_singleton()->shaders.canvas_shader.version_is_valid(version));
+#ifdef WEB_ENABLED
+	MaterialStorage::get_singleton()->shaders.canvas_shader.version_prelink(version);
+#endif
 
 	vertex_input_mask = RSE::ARRAY_FORMAT_VERTEX | RSE::ARRAY_FORMAT_COLOR | RSE::ARRAY_FORMAT_TEX_UV;
 	vertex_input_mask |= uses_custom0 << RSE::ARRAY_CUSTOM0;
