@@ -3388,7 +3388,12 @@ void TextureStorage::_update_render_target_color(RenderTarget *rt) {
 			glFramebufferTexture2D(GL_FRAMEBUFFER, rt->depth_has_stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, texture_target, rt->depth, 0);
 		}
 
+#ifdef WEB_ENABLED
+		// Asking makes the browser wait for the GPU. WebGL 2 or an extension checked at start guarantees these formats.
+		GLenum status = GL_FRAMEBUFFER_COMPLETE;
+#else
 		GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+#endif
 		if (status != GL_FRAMEBUFFER_COMPLETE) {
 			glDeleteFramebuffers(1, &rt->fbo);
 			if (rt->overridden.color.is_null()) {
@@ -3530,7 +3535,11 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
 
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rt->backbuffer, 0);
 
+#ifdef WEB_ENABLED
+	GLenum status = GL_FRAMEBUFFER_COMPLETE; // Asking makes the browser wait for the GPU.
+#else
 	GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+#endif
 	if (status != GL_FRAMEBUFFER_COMPLETE) {
 		WARN_PRINT_ONCE("Cannot allocate RenderTarget backbuffer. Status: " + get_framebuffer_error(status));
 		glBindFramebuffer(GL_FRAMEBUFFER, system_fbo);

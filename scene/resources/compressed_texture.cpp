@@ -251,6 +251,16 @@ bool CompressedTexture2D::has_alpha() const {
 
 Ref<Image> CompressedTexture2D::get_image() const {
 	if (texture.is_valid()) {
+#ifdef WEB_ENABLED
+		// The file again: reading it back from the GPU makes the browser wait for everything queued there.
+		Ref<Image> image;
+		image.instantiate();
+		int width, height, mipmap_limit;
+		bool request_3d, request_normal, request_roughness;
+		if (const_cast<CompressedTexture2D *>(this)->_load_data(path_to_file, width, height, image, request_3d, request_normal, request_roughness, mipmap_limit) == OK) {
+			return image;
+		}
+#endif
 		return RS::get_singleton()->texture_2d_get(texture);
 	} else {
 		return Ref<Image>();

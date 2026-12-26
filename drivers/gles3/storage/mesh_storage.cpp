@@ -218,6 +218,13 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 	s->format = new_surface.format;
 	s->primitive = new_surface.primitive;
 
+#ifdef WEB_ENABLED
+	uint64_t surface_bytes = new_surface.vertex_data.size() + new_surface.attribute_data.size() + new_surface.skin_data.size() + new_surface.index_data.size() + new_surface.blend_shape_data.size();
+	if (surface_bytes < Mesh::Surface::KEEP_BELOW && !(s->format & RSE::ARRAY_FLAG_USE_DYNAMIC_UPDATE)) {
+		s->kept = memnew(RenderingServerTypes::SurfaceData(new_surface));
+	}
+#endif
+
 	if (new_surface.vertex_data.size()) {
 		glGenBuffers(1, &s->vertex_buffer);
 		glBindBuffer(GL_ARRAY_BUFFER, s->vertex_buffer);
@@ -513,6 +520,11 @@ void MeshStorage::_mesh_surface_clear(Mesh *mesh, int p_surface) {
 		memdelete_arr(s.blend_shapes);
 	}
 
+#ifdef WEB_ENABLED
+	if (s.kept) {
+		memdelete(s.kept);
+	}
+#endif
 	memdelete(mesh->surfaces[p_surface]);
 }
 
@@ -546,6 +558,12 @@ void MeshStorage::mesh_surface_update_vertex_region(RID p_mesh, int p_surface, i
 	ERR_FAIL_COND(p_offset + data_size > mesh->surfaces[p_surface]->vertex_buffer_size);
 	const uint8_t *r = p_data.ptr();
 
+#ifdef WEB_ENABLED
+	if (mesh->surfaces[p_surface]->kept) {
+		memdelete(mesh->surfaces[p_surface]->kept);
+		mesh->surfaces[p_surface]->kept = nullptr;
+	}
+#endif
 	glBindBuffer(GL_ARRAY_BUFFER, mesh->surfaces[p_surface]->vertex_buffer);
 	glBufferSubData(GL_ARRAY_BUFFER, p_offset, data_size, r);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -561,6 +579,12 @@ void MeshStorage::mesh_surface_update_attribute_region(RID p_mesh, int p_surface
 	ERR_FAIL_COND(p_offset + data_size > mesh->surfaces[p_surface]->attribute_buffer_size);
 	const uint8_t *r = p_data.ptr();
 
+#ifdef WEB_ENABLED
+	if (mesh->surfaces[p_surface]->kept) {
+		memdelete(mesh->surfaces[p_surface]->kept);
+		mesh->surfaces[p_surface]->kept = nullptr;
+	}
+#endif
 	glBindBuffer(GL_ARRAY_BUFFER, mesh->surfaces[p_surface]->attribute_buffer);
 	glBufferSubData(GL_ARRAY_BUFFER, p_offset, data_size, r);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -576,6 +600,12 @@ void MeshStorage::mesh_surface_update_skin_region(RID p_mesh, int p_surface, int
 	ERR_FAIL_COND(p_offset + data_size > mesh->surfaces[p_surface]->skin_buffer_size);
 	const uint8_t *r = p_data.ptr();
 
+#ifdef WEB_ENABLED
+	if (mesh->surfaces[p_surface]->kept) {
+		memdelete(mesh->surfaces[p_surface]->kept);
+		mesh->surfaces[p_surface]->kept = nullptr;
+	}
+#endif
 	glBindBuffer(GL_ARRAY_BUFFER, mesh->surfaces[p_surface]->skin_buffer);
 	glBufferSubData(GL_ARRAY_BUFFER, p_offset, data_size, r);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -591,6 +621,12 @@ void MeshStorage::mesh_surface_update_index_region(RID p_mesh, int p_surface, in
 	ERR_FAIL_COND(p_offset + data_size > mesh->surfaces[p_surface]->index_buffer_size);
 	const uint8_t *r = p_data.ptr();
 
+#ifdef WEB_ENABLED
+	if (mesh->surfaces[p_surface]->kept) {
+		memdelete(mesh->surfaces[p_surface]->kept);
+		mesh->surfaces[p_surface]->kept = nullptr;
+	}
+#endif
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh->surfaces[p_surface]->index_buffer);
 	glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, p_offset, data_size, r);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -620,6 +656,11 @@ RenderingServerTypes::SurfaceData MeshStorage::mesh_get_surface(RID p_mesh, int 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_surface, mesh->surface_count, RenderingServerTypes::SurfaceData());
 
 	Mesh::Surface &s = *mesh->surfaces[p_surface];
+#ifdef WEB_ENABLED
+	if (s.kept) {
+		return *s.kept;
+	}
+#endif
 
 	RenderingServerTypes::SurfaceData sd;
 	sd.format = s.format;

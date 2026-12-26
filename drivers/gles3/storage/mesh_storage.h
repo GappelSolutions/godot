@@ -70,6 +70,12 @@ struct Mesh {
 		uint32_t attribute_buffer_size = 0;
 		uint32_t skin_buffer_size = 0;
 
+#ifdef WEB_ENABLED
+		// What a small mesh was made from, so reading it doesn't wait for the GPU. Gone once it's changed.
+		static constexpr uint64_t KEEP_BELOW = 256 * 1024;
+		RenderingServerTypes::SurfaceData *kept = nullptr;
+#endif
+
 		// Cache vertex arrays so they can be created
 		struct Version {
 			uint32_t input_mask = 0;
