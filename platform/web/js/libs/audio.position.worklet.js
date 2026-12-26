@@ -48,12 +48,30 @@ class GodotPositionReportingProcessor extends AudioWorkletProcessor {
 		];
 	}
 
+	constructor() {
+		super();
+		this.id = 0;
+		this.pending = 0;
+		this.blocks = 0;
+	}
+
+	// Every message wakes the main thread, which only needs the position once a frame: report every 8th block (21 ms).
 	process(inputs, _outputs, parameters) {
+		const id = parameters['id'][0];
+		if (id !== this.id) {
+			this.id = id;
+			this.pending = 0;
+			this.blocks = 0;
+		}
 		if (inputs.length > 0) {
 			const input = inputs[0];
 			if (input.length > 0) {
-				const size = input[0].length * parameters['scale'][0];
-				this.port.postMessage([parameters['id'][0], size]);
+				this.pending += input[0].length * parameters['scale'][0];
+				if (++this.blocks >= 8) {
+					this.port.postMessage([id, this.pending]);
+					this.pending = 0;
+					this.blocks = 0;
+				}
 			}
 		}
 		return true;

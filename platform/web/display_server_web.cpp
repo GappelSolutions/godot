@@ -1144,6 +1144,8 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 		emscripten_webgl_init_context_attributes(&attributes);
 		attributes.alpha = OS::get_singleton()->is_layered_allowed();
 		attributes.antialias = false;
+		// 3D goes through render targets of its own; only finished pictures reach the canvas.
+		attributes.depth = false;
 		attributes.majorVersion = 2;
 		attributes.powerPreference = EM_WEBGL_POWER_PREFERENCE_HIGH_PERFORMANCE;
 #ifdef THREADS_ENABLED
